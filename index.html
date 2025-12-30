@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>21023 주세현 - 화1 분자 구조 시뮬레이터</title>
+    <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
+    <style>
+        :root { --main: #00d2ff; --dark: #1a1a2e; --bg: #f4f7f9; }
+        body { font-family: 'Pretendard', sans-serif; margin: 0; background: var(--bg); color: #333; }
+        #nav { background: var(--dark); color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .search-area { display: flex; gap: 8px; }
+        input { padding: 12px; width: 320px; border-radius: 8px; border: none; font-size: 15px; }
+        button { padding: 10px 20px; background: var(--main); border: none; border-radius: 8px; color: white; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button:hover { background: #00b8e6; transform: scale(1.02); }
+        
+        #layout { display: flex; height: calc(100vh - 80px); padding: 20px; gap: 20px; box-sizing: border-box; }
+        #viewer { flex: 2; background: white; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); position: relative; border: 1px solid #eee; }
+        #info-panel { flex: 1; background: white; border-radius: 15px; padding: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); overflow-y: auto; border: 1px solid #eee; }
+        
+        .result-header { border-bottom: 2px solid var(--main); padding-bottom: 10px; margin-bottom: 20px; }
+        .data-row { margin-bottom: 15px; }
+        .label { font-size: 0.9rem; color: #888; margin-bottom: 4px; }
+        .value { font-size: 1.2rem; font-weight: bold; color: var(--dark); }
+        .angle-value { color: #e67e22; font-size: 1.5rem; }
+        .badge { display: inline-block; padding: 4px 12px; background: #e1f5fe; color: #0288d1; border-radius: 20px; font-size: 0.85rem; margin-top: 5px; font-weight: bold; }
+        .guide { font-size: 0.8rem; color: #999; margin-top: 30px; line-height: 1.6; }
+    </style>
+</head>
+<body>
+
+<div id="nav">
+    <div style="font-size: 1.5rem; font-weight: 800;">21023주세현<span>화1 분자구조 시뮬레이터</span></div>
+    <div class="search-area">
+        <input type="text" id="chemInput" placeholder="분자 이름을 입력하세요 (예: 물, 메테인, 에탄올)" onkeypress="if(event.keyCode==13) searchMol()">
+        <button onclick="searchMol()">분석</button>
+    </div>
+</div>
+
+<div id="layout">
+    <div id="viewer"></div>
+    <div id="info-panel">
+        <div id="intro">
+            <h2>검색 가이드</h2>
+            <p>화학1에 등장하는 주요 분자 50여 종의 데이터가 등록되어 있습니다.</p>
+            <ul>
+                <li>직선형: 이산화탄소, 시안화수소 등</li>
+                <li>평면삼각형: 삼플루오린화 붕소, 에텐 등</li>
+                <li>정사면체: 메테인, 사염화탄소 등</li>
+                <li>복합구조: 에탄올, 아세트산, 포도당 등</li>
+            </ul>
+        </div>
+        <div id="result" style="display:none;">
+            <div class="result-header">
+                <h2 id="view-name">분자명</h2>
+            </div>
+            <div class="data-row">
+                <div class="label">이론적 결합각</div>
+                <div id="view-angle" class="value angle-value">-</div>
+            </div>
+            <div class="data-row">
+                <div class="label">분자 구조 (기하 형상)</div>
+                <div id="view-shape" class="value">-</div>
+            </div>
+            <div class="guide">
+                * 3D 모델: 마우스 드래그로 회전, 휠로 확대 가능<br>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 요청하신 모든 분자 데이터베이스 (한국어 매핑 포함)
+    const db = {
+        "이산화탄소": { en: "CO2", angle: "180°", shape: "직선형" },
+        "이황화탄소": { en: "CS2", angle: "180°", shape: "직선형" },
+        "베릴륨염화물": { en: "BeCl2", angle: "180°", shape: "직선형" },
+        "베릴륨플루오르화물": { en: "BeF2", angle: "180°", shape: "직선형" },
+        "산화질소": { en: "N2O", angle: "180°", shape: "직선형" },
+        "시안화수소": { en: "HCN", angle: "180°", shape: "직선형" },
+        "아이오딘브로마이드": { en: "IBr", angle: "180°", shape: "직선형" },
+        "삼플루오린화붕소": { en: "BF3", angle: "120°", shape: "평면 삼각형" },
+        "삼염화알루미늄": { en: "AlCl3", angle: "120°", shape: "평면 삼각형" },
+        "삼산화황": { en: "SO3", angle: "120°", shape: "평면 삼각형" },
+        "질산이온": { en: "NO3-", angle: "120°", shape: "평면 삼각형" },
+        "탄산이온": { en: "CO3-2", angle: "120°", shape: "평면 삼각형" },
+        "포름알데히드": { en: "Formaldehyde", angle: "120°", shape: "평면 삼각형" },
+        "폼알데하이드": { en: "Formaldehyde", angle: "120°", shape: "평면 삼각형" },
+        "에텐": { en: "Ethene", angle: "120°", shape: "평면 삼각형" },
+        "이산화황": { en: "SO2", angle: "약 119°", shape: "굽은형" },
+        "오존": { en: "O3", angle: "약 117°", shape: "굽은형" },
+        "메테인": { en: "Methane", angle: "109.5°", shape: "정사면체형" },
+        "사염화탄소": { en: "CCl4", angle: "109.5°", shape: "정사면체형" },
+        "테트라플루오린화탄소": { en: "CF4", angle: "109.5°", shape: "정사면체형" },
+        "암모늄이온": { en: "NH4+", angle: "109.5°", shape: "정사면체형" },
+        "규산메틸": { en: "SiH4", angle: "109.5°", shape: "정사면체형" },
+        "인산이온": { en: "PO4-3", angle: "109.5°", shape: "정사면체형" },
+        "황산이온": { en: "SO4-2", angle: "109.5°", shape: "정사면체형" },
+        "암모니아": { en: "Ammonia", angle: "약 107°", shape: "삼각뿔형" },
+        "삼염화인": { en: "PCl3", angle: "약 107°", shape: "삼각뿔형" },
+        "삼플루오린화질소": { en: "NF3", angle: "약 102°", shape: "삼각뿔형" },
+        "삼브로민화인": { en: "PBr3", angle: "약 107°", shape: "삼각뿔형" },
+        "물": { en: "Water", angle: "104.5°", shape: "굽은형" },
+        "황화수소": { en: "H2S", angle: "약 92°", shape: "굽은형" },
+        "셀레늄화수소": { en: "H2Se", angle: "약 91°", shape: "굽은형" },
+        "플루오린화산소": { en: "OF2", angle: "약 103°", shape: "굽은형" },
+        "염소산이온": { en: "ClO3-", angle: "약 107°", shape: "삼각뿔형" },
+        "메탄올": { en: "Methanol", angle: "약 109.5°", shape: "정사면체(중심C)" },
+        "에탄": { en: "Ethane", angle: "109.5°", shape: "정사면체형" },
+        "프로판": { en: "Propane", angle: "109.5°", shape: "정사면체형" },
+        "에탄올": { en: "Ethanol", angle: "109.5°(C), 104.5°(O)", shape: "혼합 구조" },
+        "아세트산": { en: "Acetic acid", angle: "약 120° / 109.5°", shape: "혼합 구조" },
+        "포도당": { en: "Glucose", angle: "약 109.5°", shape: "복합 고리 구조" },
+        "벤젠": { en: "Benzene", angle: "120°", shape: "평면 육각형" },
+        "아세틸렌": { en: "Acetylene", angle: "180°", shape: "직선형" },
+        "아질산이온": { en: "NO2-", angle: "약 115°", shape: "굽은형" },
+        "질산": { en: "HNO3", angle: "약 120°", shape: "평면 구조" },
+        "탄산수소이온": { en: "HCO3-", angle: "약 120°", shape: "평면 구조" },
+        "차아염소산": { en: "HOCl", angle: "약 104°", shape: "굽은형" },
+        "과산화수소": { en: "H2O2", angle: "약 94°", shape: "비플라나 구조" },
+        "디메틸에터": { en: "Dimethyl ether", angle: "약 109.5°", shape: "굽은형(O기준)" },
+        "포스핀": { en: "PH3", angle: "약 94°", shape: "삼각뿔형" },
+        "실리콘테트라클로라이드": { en: "SiCl4", angle: "109.5°", shape: "정사면체형" },
+        "삼염화붕소": { en: "BCl3", angle: "120°", shape: "평면 삼각형" }
+    };
+
+    let viewer = null;
+
+    function searchMol() {
+        const input = document.getElementById('chemInput').value.replace(/\s+/g, ''); // 공백 제거
+        const data = db[input];
+
+        if (!data) {
+            alert("등록되지 않은 분자입니다. 정확한 한글 이름을 입력해주세요.");
+            return;
+        }
+
+        // UI 업데이트
+        document.getElementById('intro').style.display = 'none';
+        document.getElementById('result').style.display = 'block';
+        document.getElementById('view-name').innerText = input;
+        document.getElementById('view-angle').innerText = data.angle;
+        document.getElementById('view-shape').innerText = data.shape;
+
+        // 3D 모델 로드
+        const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${data.en}/record/SDF/?record_type=3d`;
+        const container = document.getElementById('viewer');
+        container.innerHTML = '';
+        viewer = $3Dmol.createViewer(container, { backgroundColor: 'white' });
+
+        fetch(url).then(res => res.text()).then(sdf => {
+            viewer.addModel(sdf, "sdf");
+            viewer.setStyle({}, { stick: { radius: 0.15 }, sphere: { scale: 0.25, colorscheme: 'Jmol' } });
+            viewer.zoomTo();
+            viewer.render();
+        }).catch(() => {
+            alert("3D 데이터를 불러오는 데 실패했습니다.");
+        });
+    }
+</script>
+</body>
+</html>
